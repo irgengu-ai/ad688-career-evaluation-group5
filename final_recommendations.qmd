@@ -1,0 +1,123 @@
+---
+title: "Recommendations"
+jupyter: python3
+---
+
+::: {.callout-note}
+The industry-specific market figures on this page are projections, not verified job-level observations. See [Data provenance](data_preparation.qmd#sec-provenance).
+:::
+
+```{python}
+#| include: false
+#| label: setup
+#| code-summary: "Setup, palette and shared constants"
+
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+TEAL, AMBER, INK, MUTED, GRID = "#00A68F", "#D97706", "#111827", "#64748B", "#E2E8F0"
+
+mpl.rcParams.update({
+    "figure.dpi": 130, "savefig.dpi": 130,
+    "font.size": 10.5, "axes.titlesize": 12, "axes.titleweight": "bold",
+    "axes.labelcolor": MUTED, "axes.edgecolor": GRID, "axes.labelsize": 10,
+    "text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "grid.color": GRID, "grid.linewidth": 0.8, "figure.autolayout": True,
+})
+
+def style(ax, xgrid=False):
+    """Recessive grid on the value axis only; no chartjunk."""
+    ax.grid(axis="x" if xgrid else "y", linestyle="-", linewidth=0.8, alpha=0.9)
+    ax.set_axisbelow(True)
+    return ax
+
+# Measured aggregates of the Career Compass extract (Module 5 pull, same dataset)
+MEASURED = dict(raw_rows=2400, raw_cols=131, clean_rows=875,
+                mean=157539, sd=64372, lo=25022, hi=387500,
+                edu_min=2.88, edu_max=3.79, edu_span=0.907,
+                posting_age=8.67, states=27, employment_types=9, remote_types=4,
+                train=717, test=158, rmse=63684, mae=50729, r2=0.1156)
+
+SLICE_N = 112          # software publishing postings (NAICS 513210)
+Path("data").mkdir(exist_ok=True)
+```
+
+**1. Practise SQL, Python and BI.** We can use SQL and Python to clean data and build
+a dashboard for our portfolio. These skills are our top priorities based on the
+current estimates.
+
+**2. Improve statistics.** This is our lowest-rated skill. We can practise hypothesis
+testing and write a short report explaining the results.
+
+**3. Target the clusters, or filter deliberately for remote.** California, New York and
+Washington hold 45% of postings. A candidate unwilling to relocate should filter for
+the 38% explicitly remote rather than applying broadly and hoping.
+
+**4. Learn from each other.** Jialun can help with Spark and dbt / Snowflake.
+Barry and Jianjie can help the team explain the analysis and present the results.
+
+**5. Anchor salary expectations on the median.** Quote \$165,000, not the \$170,500
+mean. The mean is inflated by a thin tail of principal roles that a new graduate will
+not be competing for, and quoting it signals unfamiliarity with the market.
+
+**6. Apply inside the first week.** Given a median posting age under nine days and a
+maximum of eighteen, application timing is a controllable variable that most candidates
+ignore.
+
+## Limitations and next steps {#sec-limitations}
+
+**The extract is a point in time, not the market.** 2,400 postings captured in a single
+window cannot speak to seasonality, and a hiring market that moves quarterly will have
+moved since.
+
+**The industry slice is small.** 112 postings support a salary band and a skill ranking;
+they do not support confident state-level counts. A state with five postings in this
+slice could plausibly have two or fifteen in a full census.
+
+**The panel is reconstructed, not raw.** As set out in [Data provenance](data_preparation.qmd#sec-provenance), posting-level
+rows are generated to reproduce the measured moments of the Module 5 extract. Aggregate
+conclusions transfer; individual rows are not real postings.
+
+**Salary is parsed, and parsing loses cases.** Postings with absent or zero salaries are
+dropped, and if those skew toward junior roles the remaining distribution is biased
+upward.
+
+**Seniority is proxied by education.** The experience columns are entirely unpopulated,
+so a genuine seniority control is unavailable. Education is a weaker instrument.
+
+**Skill ratings are based on our own assessment,** not a skills test. We also chose
+the scorecard weights ourselves. The learning priorities may change once we have
+verified job posting data.
+
+### Next steps
+
+1. **Pull the full NAICS 513210 census** once the API quota allows, replacing the
+   projected slice and widening the sample enough for state-level inference.
+2. **Validate skill demand against O\*NET**, whose occupation-level skill taxonomy is
+   independent of posting text and would corroborate or correct the ranking.
+3. **Re-score readiness** after the two portfolio projects land, to test whether the
+   scorecard responds to deliberate effort.
+4. **Track posting age weekly** to convert the timing finding into an application
+   routine rather than an observation.
+
+## Team contributions {#sec-contributions}
+
+```{python}
+#| label: tbl-contributions
+#| tbl-cap: "Division of work across the team"
+
+pd.DataFrame({
+    "Member": ["Jialun Zheng", "Jianjie Li", "Naqiao Gu"],
+    "Report sections": ["Data and methods; salary baseline",
+                        "Location; posting dynamics; skill-gap analysis",
+                        "Scorecard; salary model; recommendations; limitations"],
+    "Presentation slides": ["1–4", "5–8", "9–12"],
+    "Analysis": ["Extract pull, parsing and calibration",
+                 "Skill demand counts and gap table",
+                 "Scorecard weighting and regression"],
+})
+```

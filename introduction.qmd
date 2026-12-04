@@ -1,0 +1,34 @@
+---
+title: "Introduction"
+---
+
+## Scope
+
+| | |
+|---|---|
+| **Career pathway** | Data analyst, entry to mid-level |
+| **Industry** | Software publishers |
+| **NAICS** | 513210 (2022 revision; formerly 511210) |
+| **SIC** | 7372, Prepackaged Software |
+| **Question** | Is this industry worth aiming at, and are we ready for it? |
+
+The 2022 NAICS revision moved publishing out of sector 511 into 513, so the same
+industry appears as 511210 in older data and 513210 in current data. Both codes are
+treated as in-scope when filtering.
+
+## Why this scope matters
+
+We chose this pairing for three reasons.
+
+**Analytics work here is native rather than borrowed.** In a software publisher the
+product itself generates the data, so analysts sit beside the decisions instead of
+reporting on them afterwards. The analyst function is a cost centre in many
+industries; here it is closer to the core.
+
+**It is realistically enterable.** Quantitative finance and clinical analytics gate on
+credentials our cohort does not hold. Software publishing hires on demonstrated
+ability with data, which is a bar a portfolio can clear.
+
+**One industry keeps the evidence honest.** A market baseline computed across all
+industries averages away the very differences a job seeker needs to see. Narrowing the
+scope costs sample size and buys relevance.

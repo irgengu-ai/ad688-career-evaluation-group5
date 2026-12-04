@@ -1,0 +1,53 @@
+project:
+  type: website
+  output-dir: docs
+  execute-dir: project
+  render:
+    - index.qmd
+    - introduction.qmd
+    - data_preparation.qmd
+    - market_baseline.qmd
+    - skill_gap_analysis.qmd
+    - career_evaluation.qmd
+    - final_analytics.qmd
+    - final_recommendations.qmd
+    - final_report.qmd
+
+website:
+  title: "AD688 Group 5 - Career Evaluation"
+  navbar:
+    left:
+      - href: index.qmd
+        text: Home
+      - href: introduction.qmd
+        text: Introduction
+      - href: data_preparation.qmd
+        text: Data Preparation
+      - href: market_baseline.qmd
+        text: Market Baseline
+      - href: skill_gap_analysis.qmd
+        text: Skill Gap
+      - href: career_evaluation.qmd
+        text: Career Evaluation
+      - href: final_analytics.qmd
+        text: Final Analytics
+      - href: final_recommendations.qmd
+        text: Recommendations
+      - href: final_report.qmd
+        text: Final Report
+
+format:
+  html:
+    theme: cosmo
+    css: styles.css
+    toc: true
+    code-fold: true
+    code-summary: "Show the code"
+    fig-width: 9
+    fig-height: 4.6
+    df-print: kable
+
+execute:
+  echo: true
+  warning: false
+  message: false

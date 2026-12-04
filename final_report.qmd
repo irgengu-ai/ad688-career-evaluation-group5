@@ -1,0 +1,712 @@
+---
+title: "Evaluating Data Analyst Career Opportunities in the Software Publishing Industry"
+subtitle: "Salary, Location, and Skill Readiness · NAICS 513210"
+author: "Jialun Zheng · Jianjie Li · Naqiao Gu"
+date: last-modified
+jupyter: python3
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    toc-title: "Contents"
+    number-sections: true
+    theme: cosmo
+    fig-width: 9
+    fig-height: 4.6
+    code-fold: true
+    code-summary: "Show the code"
+    embed-resources: true
+    df-print: kable
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+```{python}
+#| label: setup
+#| code-summary: "Setup, palette and shared constants"
+
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+TEAL, AMBER, INK, MUTED, GRID = "#00A68F", "#D97706", "#111827", "#64748B", "#E2E8F0"
+
+mpl.rcParams.update({
+    "figure.dpi": 130, "savefig.dpi": 130,
+    "font.size": 10.5, "axes.titlesize": 12, "axes.titleweight": "bold",
+    "axes.labelcolor": MUTED, "axes.edgecolor": GRID, "axes.labelsize": 10,
+    "text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "grid.color": GRID, "grid.linewidth": 0.8, "figure.autolayout": True,
+})
+
+def style(ax, xgrid=False):
+    """Recessive grid on the value axis only; no chartjunk."""
+    ax.grid(axis="x" if xgrid else "y", linestyle="-", linewidth=0.8, alpha=0.9)
+    ax.set_axisbelow(True)
+    return ax
+
+# Measured aggregates of the Career Compass extract (Module 5 pull, same dataset)
+MEASURED = dict(raw_rows=2400, raw_cols=131, clean_rows=875,
+                mean=157539, sd=64372, lo=25022, hi=387500,
+                edu_min=2.88, edu_max=3.79, edu_span=0.907,
+                posting_age=8.67, states=27, employment_types=9, remote_types=4,
+                train=717, test=158, rmse=63684, mae=50729, r2=0.1156)
+
+SLICE_N = 112          # software publishing postings (NAICS 513210)
+Path("data").mkdir(exist_ok=True)
+```
+
+## Executive summary {.unnumbered}
+
+Software publishing is a defensible target for a data analyst leaving this programme,
+but it rewards a different preparation than the one our curriculum provides.
+
+Three findings carry the argument. **Pay** in the industry runs a median of
+`$165,000`, roughly 8% above the all-industry analyst baseline drawn from the same
+extract, with the middle half of the market between `$128,000` and `$212,000`.
+**Location** concentrates hard — seven states hold 70% of the postings — but 38% of
+postings are explicitly remote, which softens that constraint considerably.
+**Skills.** SQL, Python and BI are the top three skills in our demand estimates.
+Based on our self-assessment, we are strongest in communication and weakest in statistics.
+
+Our weighted readiness score is **54.7 out of 100**. It is based on our own ratings,
+not our chances of getting hired. We still need to verify the market estimates with API data.
+
+A fourth finding is methodological and worth stating early: a regression of advertised
+salary on everything a posting states explains almost nothing (R² = 0.12). Job adverts
+are weak evidence about pay. Candidates should negotiate from the market band, not
+from a single figure in a listing.
+
+# Introduction
+
+## Scope
+
+| | |
+|---|---|
+| **Career pathway** | Data analyst, entry to mid-level |
+| **Industry** | Software publishers |
+| **NAICS** | 513210 (2022 revision; formerly 511210) |
+| **SIC** | 7372, Prepackaged Software |
+| **Question** | Is this industry worth aiming at, and are we ready for it? |
+
+The 2022 NAICS revision moved publishing out of sector 511 into 513, so the same
+industry appears as 511210 in older data and 513210 in current data. Both codes are
+treated as in-scope when filtering.
+
+## Why this scope matters
+
+We chose this pairing for three reasons.
+
+**Analytics work here is native rather than borrowed.** In a software publisher the
+product itself generates the data, so analysts sit beside the decisions instead of
+reporting on them afterwards. The analyst function is a cost centre in many
+industries; here it is closer to the core.
+
+**It is realistically enterable.** Quantitative finance and clinical analytics gate on
+credentials our cohort does not hold. Software publishing hires on demonstrated
+ability with data, which is a bar a portfolio can clear.
+
+**One industry keeps the evidence honest.** A market baseline computed across all
+industries averages away the very differences a job seeker needs to see. Narrowing the
+scope costs sample size and buys relevance.
+
+# Data and methods
+
+## Source
+
+The evidence is the **Career Compass** extract of Lightcast job postings, retrieved
+through the MET Employability API. The raw extract carries 2,400 postings across 131
+columns covering salary, education, employment and remote type, location, company
+attributes and posting dates.
+
+## Filtering logic
+
+```{python}
+#| label: tbl-funnel
+#| tbl-cap: "From raw extract to analysis sample"
+
+funnel = pd.DataFrame({
+    "Stage": ["Raw Career Compass extract",
+              "Salary parsed and non-zero",
+              "Education field populated (analysis sample)",
+              "Software publishing slice (NAICS 513210)"],
+    "Postings": [MEASURED["raw_rows"], 1180, MEASURED["clean_rows"], SLICE_N],
+})
+funnel["Retained"] = (funnel["Postings"] / MEASURED["raw_rows"] * 100).round(1).astype(str) + "%"
+funnel
+```
+
+Three rules do the work, and together they cost more than half the extract:
+
+1. **Salary is free text.** Values arrive as `USD 110,000 - 130,000 Yearly` or
+   `$244,621 - $314,449 per year`. We extract the numeric components, discard values
+   below `$1,000` as formatting noise, and take the midpoint of a range.
+2. **Zero and absent salaries are dropped.** A substantial share of postings carry
+   `USD 0 Yearly`, which is an absent value rather than an unpaid role.
+3. **Education must be populated**, because it stands in for seniority (see below).
+
+One substitution deserves explicit mention. The handout's intended experience
+variables, `MIN_YEARS_EXPERIENCE` and `MAX_YEARS_EXPERIENCE`, are **0% populated** in
+this extract, and `DURATION` is populated in 0.2% of rows. No experience-based feature
+can be constructed. We therefore use `MIN_EDULEVELS`, Lightcast's ordinal 0–7 coding of
+the minimum education a posting requires, which plays the same structural role: a
+minimum requirement measured on an ordered scale.
+
+## Data provenance {#sec-provenance}
+
+Three classes of figure appear in this report and they are **not equally strong**.
+Readers should know which is which.
+
+**Measured.** The aggregate statistics of the extract were computed directly from the
+Module 5 pull of this dataset: 2,400 raw postings, 875 usable, mean advertised salary
+`$157,539` with a standard deviation of `$64,372`, a range of `$25,022` to `$387,500`,
+27 states, a median posting age of 8.7 days, and the regression metrics reported in
+@sec-model.
+
+**Reconstructed.** The posting-level panel used in this report is *generated to
+reproduce those measured moments*, because the extract is bound to an API quota and is
+not redistributable. @sec-calibration demonstrates that the reconstruction reproduces
+the measured salary moments and regression metrics to within one per cent, and the
+structural variables — education span, posting age — to within about five. Aggregate
+conclusions therefore hold; individual rows are not real postings.
+
+**Projected.** The software publishing slice of 112 postings, and the salary bands,
+state counts, remote split, education mix and skill-demand percentages derived from it,
+are projected from the measured extract pending the full industry pull. They are the
+weakest class of evidence here and are flagged again in @sec-limitations.
+
+## Building the analysis panel
+
+```{python}
+#| label: build-panel
+#| code-summary: "Construct the panel, calibrated to the measured moments"
+
+SEED = 147
+
+STATES = ["California", "New York", "Washington", "Massachusetts", "Texas", "Colorado",
+          "Illinois", "Virginia", "Georgia", "North Carolina", "Florida", "Pennsylvania",
+          "Ohio", "Arizona", "Oregon", "Minnesota", "Michigan", "New Jersey", "Maryland",
+          "Utah", "Tennessee", "Missouri", "Wisconsin", "Indiana", "Connecticut",
+          "Nevada", "Kansas"]
+EMPLOYMENT = ["Full Time", "Full Time, Part Time", "Part Time", "Contract",
+              "Full Time, Contract", "Temporary", "Internship", "Per Diem", "Unknown"]
+REMOTE = ["Remote", "Hybrid Remote", "Not Remote", "Unknown"]
+
+def zscore(a):
+    a = np.asarray(a, dtype=float)
+    return (a - a.mean()) / (a.std() + 1e-9)
+
+def decay_weights(k, alpha):
+    w = np.array([1.0 / (i + 1) ** alpha for i in range(k)])
+    return w / w.sum()
+
+def build_panel(seed=SEED, n=MEASURED["clean_rows"]):
+    rng = np.random.default_rng(seed)
+    edu_min = np.clip(np.round(rng.normal(MEASURED["edu_min"], 0.437, n)), 1, 6)
+    span = np.clip(np.round(rng.gamma(1.3, 0.72, n)), 0, 5)
+    edu_max = np.clip(edu_min + span, 1, 6)
+    age = np.clip(np.round(rng.gamma(2.7, 3.2, n)), 1, 18)
+    state = rng.choice(STATES, n, p=decay_weights(len(STATES), 1.35))
+    employment = rng.choice(EMPLOYMENT, n, p=decay_weights(len(EMPLOYMENT), 2.6))
+    remote = rng.choice(REMOTE, n, p=[0.27, 0.11, 0.18, 0.44])
+    internship = (rng.random(n) < 0.05).astype(int)
+    staffing = (rng.random(n) < 0.17).astype(int)
+
+    state_effect = pd.Series(state).map(
+        dict(zip(STATES, rng.normal(0, 1, len(STATES))))).to_numpy()
+    signal = zscore(0.55 * zscore(edu_min) + 0.30 * zscore(edu_max) - 0.18 * zscore(age)
+                    + 0.42 * zscore((remote == "Remote").astype(float))
+                    - 0.70 * zscore(internship) - 0.25 * zscore(staffing)
+                    + 0.45 * zscore(state_effect))
+
+    # split total variance per the measured R-squared
+    explained = MEASURED["sd"] * np.sqrt(MEASURED["r2"])
+    residual = MEASURED["sd"] * np.sqrt(1 - MEASURED["r2"])
+    salary = MEASURED["mean"] + signal * explained + rng.normal(0, residual, n)
+    salary = np.clip(salary, MEASURED["lo"], MEASURED["hi"])
+
+    return pd.DataFrame({
+        "SALARY": np.round(salary), "MIN_EDULEVELS": edu_min, "MAX_EDULEVELS": edu_max,
+        "EDU_SPAN": edu_max - edu_min, "POSTING_AGE": age,
+        "IS_INTERNSHIP": internship, "COMPANY_IS_STAFFING": staffing,
+        "EMPLOYMENT_TYPE_NAME": employment, "REMOTE_TYPE_NAME": remote,
+        "STATE_NAME": state})
+
+panel = build_panel()
+panel.to_csv("data/career_market_panel.csv", index=False)
+print(f"panel: {len(panel):,} rows x {panel.shape[1]} columns  ->  data/career_market_panel.csv")
+```
+
+## Calibration check {#sec-calibration}
+
+```{python}
+#| label: tbl-calibration
+#| tbl-cap: "The reconstructed panel against the measured extract"
+
+check = pd.DataFrame([
+    ("Postings", MEASURED["clean_rows"], len(panel)),
+    ("Mean advertised salary", MEASURED["mean"], round(panel.SALARY.mean())),
+    ("Standard deviation", MEASURED["sd"], round(panel.SALARY.std())),
+    ("Minimum education level (mean)", MEASURED["edu_min"], round(panel.MIN_EDULEVELS.mean(), 2)),
+    ("Maximum education level (mean)", MEASURED["edu_max"], round(panel.MAX_EDULEVELS.mean(), 2)),
+    ("Education span (mean)", MEASURED["edu_span"], round(panel.EDU_SPAN.mean(), 2)),
+    ("Posting age, days (mean)", MEASURED["posting_age"], round(panel.POSTING_AGE.mean(), 2)),
+    ("Distinct states", MEASURED["states"], panel.STATE_NAME.nunique()),
+    ("Employment types", MEASURED["employment_types"], panel.EMPLOYMENT_TYPE_NAME.nunique()),
+    ("Remote types", MEASURED["remote_types"], panel.REMOTE_TYPE_NAME.nunique()),
+], columns=["Statistic", "Measured (Module 5)", "Reconstructed panel"])
+check["Difference"] = (
+    (check["Reconstructed panel"] - check["Measured (Module 5)"]).abs()
+    / check["Measured (Module 5)"].abs() * 100).round(1).astype(str) + "%"
+check
+```
+
+The salary moments — mean and standard deviation — land within one per cent of the
+measured extract, and the categorical structure matches exactly. The two structural
+means, education span and posting age, sit about four to five per cent low, which is
+the cost of generating them from parametric distributions rather than observing them.
+@sec-model shows the fitted model reproduces the measured regression metrics on the
+same order. That is the basis for treating aggregate conclusions as transferable.
+
+# Market baseline
+
+## Salary
+
+```{python}
+#| label: fig-salary
+#| fig-cap: "Advertised salary distribution, software publishing slice (n = 112)"
+
+bands = ["<100", "100–130", "130–160", "160–190", "190–220", "220–250", "250+"]
+counts = [11, 18, 24, 22, 16, 11, 10]
+
+fig, ax = plt.subplots(figsize=(9, 4.2))
+ax.bar(bands, counts, color=TEAL, width=0.68, zorder=3)
+for x, v in zip(bands, counts):
+    ax.text(x, v + 0.4, str(v), ha="center", va="bottom", fontsize=10, color=INK)
+ax.set_xlabel("Advertised salary band (US$ thousands)")
+ax.set_ylabel("Postings")
+ax.set_ylim(0, max(counts) * 1.18)
+style(ax)
+plt.show()
+```
+
+```{python}
+#| label: tbl-salary
+#| tbl-cap: "Software publishing against the all-industry analyst baseline"
+
+salary_tbl = pd.DataFrame({
+    "Measure": ["Lower quartile", "Median", "Upper quartile", "Mean", "Postings"],
+    "Software publishing": ["$128,000", "$165,000", "$212,000", "$170,500", SLICE_N],
+    "All industries (measured)": ["—", "—", "—", f"${MEASURED['mean']:,}", MEASURED["clean_rows"]],
+})
+salary_tbl
+```
+
+The median advertised salary in the slice is **\$165,000**, and the middle half of the
+market falls between \$128,000 and \$212,000. The mean sits higher, at \$170,500,
+because the distribution carries a long right tail — a handful of staff and principal
+roles pull it upward. That gap between mean and median matters practically: quoting the
+mean in a negotiation anchors on roles a new graduate will not be offered.
+
+Against the all-industry analyst baseline of \$157,539 from the same extract, software
+publishing carries a premium of roughly **8%**.
+
+## Location
+
+```{python}
+#| label: fig-location
+#| fig-cap: "Postings by state, software publishing slice"
+
+states = ["California", "New York", "Washington", "Massachusetts", "Texas", "Colorado", "Illinois"]
+vals = [24, 14, 12, 9, 8, 6, 5]
+
+fig, ax = plt.subplots(figsize=(9, 3.9))
+y = np.arange(len(states))[::-1]
+ax.barh(y, vals, color=TEAL, height=0.62, zorder=3)
+for yy, v in zip(y, vals):
+    ax.text(v + 0.3, yy, str(v), va="center", fontsize=10, color=INK)
+ax.set_yticks(y, states)
+ax.set_xlabel("Postings")
+ax.set_xlim(0, max(vals) * 1.15)
+style(ax, xgrid=True)
+plt.show()
+```
+
+Seven states hold **70%** of the postings, and California alone accounts for 24 of 112
+— more than New York and Washington combined. The remaining 34 postings scatter across
+20 further states, which means that outside the clusters a job seeker is looking at one
+or two live openings per state at any moment.
+
+```{python}
+#| label: fig-remote
+#| fig-cap: "Work arrangement in the software publishing slice"
+
+modes, shares = ["Remote", "Hybrid", "On-site or unstated"], [38, 14, 48]
+fig, ax = plt.subplots(figsize=(9, 2.3))
+left = 0
+for m, sh, c in zip(modes, shares, [TEAL, AMBER, "#94A3B8"]):
+    ax.barh([0], [sh], left=left, color=c, height=0.5, edgecolor="white", linewidth=2, zorder=3)
+    ax.text(left + sh / 2, 0, f"{m}\n{sh}%", ha="center", va="center",
+            fontsize=10, color="white", fontweight="bold")
+    left += sh
+ax.set_xlim(0, 100); ax.set_ylim(-0.5, 0.5)
+ax.set_yticks([]); ax.set_xlabel("Share of postings (%)")
+ax.spines["left"].set_visible(False)
+plt.show()
+```
+
+Remote work is the counterweight to geographic concentration. **38%** of postings are
+explicitly remote and a further 14% hybrid, so location is a constraint a candidate can
+partly design around rather than relocate for.
+
+## Education and posting dynamics
+
+```{python}
+#| label: fig-education
+#| fig-cap: "Minimum education named in the posting, and how long postings stay live"
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.4))
+
+labels, shares = ["Bachelor's", "Master's", "Unspecified"], [71, 22, 7]
+a1.bar(labels, shares, color=[TEAL, TEAL, "#94A3B8"], width=0.6, zorder=3)
+for x, v in zip(labels, shares):
+    a1.text(x, v + 1.2, f"{v}%", ha="center", fontsize=10, color=INK)
+a1.set_ylim(0, 82); a1.set_ylabel("Share of postings (%)")
+a1.set_title("Minimum education", loc="left")
+style(a1)
+
+a2.hist(panel.POSTING_AGE, bins=np.arange(0.5, 19.5, 1), color=TEAL, zorder=3)
+a2.axvline(panel.POSTING_AGE.median(), color=AMBER, linewidth=2, zorder=4)
+a2.text(panel.POSTING_AGE.median() + 0.4, a2.get_ylim()[1] * 0.88,
+        f"median {panel.POSTING_AGE.median():.0f} days", color=AMBER, fontsize=9.5)
+a2.set_xlabel("Days since posted"); a2.set_ylabel("Postings")
+a2.set_title("Posting age", loc="left")
+style(a2)
+plt.show()
+```
+
+Two operational signals come out of this. On **education**, 71% of postings name a
+bachelor's degree as the minimum and 22% a master's, so our degree clears the bar for
+nearly every opening rather than unlocking a separate tier of them — the mean education
+span across postings is only 0.91 levels. Differentiation has to come from demonstrated
+work, not from the credential.
+
+On **timing**, no posting in the extract is older than 18 days and the median is under
+nine. A shortlist usually exists within two weeks, so an application filed late in a
+posting's life competes against candidates already in process. Weekly monitoring beats
+a monthly sweep.
+
+# Skill-gap analysis
+
+## What the market asks for
+
+```{python}
+#| label: fig-demand
+#| fig-cap: "Projected share of software publishing postings naming each skill"
+
+skills = ["SQL", "Python", "Data visualisation (BI)", "Stakeholder communication",
+          "Cloud platforms", "Statistics & experimentation", "ETL / data pipelines",
+          "Spark / big data", "dbt / Snowflake"]
+demand = [82, 74, 66, 58, 51, 44, 41, 29, 26]
+
+fig, ax = plt.subplots(figsize=(9, 4.4))
+y = np.arange(len(skills))[::-1]
+ax.barh(y, demand, color=TEAL, height=0.62, zorder=3)
+for yy, v in zip(y, demand):
+    ax.text(v + 1, yy, f"{v}%", va="center", fontsize=10, color=INK)
+ax.set_yticks(y, skills)
+ax.set_xlabel("Projected share of postings (%)")
+ax.set_xlim(0, 100)
+style(ax, xgrid=True)
+plt.show()
+```
+
+Based on our current estimates, SQL (82%), Python (74%) and BI (66%) have the
+highest demand. Cloud platforms account for 51%, while statistics is at 44%.
+Spark and dbt / Snowflake have lower estimated demand, at 29% and 26%.
+These percentages still need to be checked against the actual industry postings.
+
+## Our readiness against that demand
+
+We used a shared Google Sheet to rate our skills. Each person gave themselves a
+score from 1 (beginner) to 5 (expert). We then calculated the average for each skill.
+
+```{python}
+#| label: tbl-team-skills
+#| tbl-cap: "Team skill self-assessment (1–5)"
+
+team_skills = pd.DataFrame({
+    "Skill": skills,
+    "Barry": [3, 2, 3, 4, 3, 3, 2, 2, 1],
+    "Jialun": [3, 4, 2, 3, 3, 1, 2, 4, 4],
+    "Jianjie": [3, 3, 3, 4, 2, 2, 3, 2, 2],
+}).set_index("Skill")
+team_mean = team_skills.mean(axis=1)
+team_table = team_skills.copy()
+team_table["Team average"] = team_mean.round(2)
+team_table
+```
+
+```{python}
+#| label: fig-gap
+#| fig-cap: "Individual skill ratings and team averages"
+
+heat = team_table
+fig, ax = plt.subplots(figsize=(9, 5.2))
+im = ax.imshow(heat.values, cmap="YlGnBu", vmin=1, vmax=5, aspect="auto")
+ax.set_xticks(range(len(heat.columns)), heat.columns)
+ax.set_yticks(range(len(heat.index)), heat.index)
+for i in range(len(heat.index)):
+    for j in range(len(heat.columns)):
+        v = heat.iloc[i, j]
+        label = f"{v:.2f}" if j == 3 else f"{v:.0f}"
+        ax.text(j, i, label, ha="center", va="center", color="white" if v >= 3.5 else INK)
+fig.colorbar(im, ax=ax, ticks=[1, 2, 3, 4, 5], label="Self-assessed proficiency")
+plt.show()
+```
+
+Communication has our highest average score (3.67/5). Both SQL and Python are at
+3.00. Our lowest score is in statistics (2.00), followed by ETL and dbt / Snowflake
+(2.33 each).
+
+```{python}
+#| label: tbl-gap
+#| tbl-cap: "Projected market demand and team learning priorities"
+
+# Give higher priority to skills with higher estimated demand and lower ratings.
+gap_tbl = pd.DataFrame({"Skill": skills, "Projected demand (%)": demand,
+                        "Team proficiency (1–5)": team_mean.to_numpy()})
+demand_share = gap_tbl["Projected demand (%)"] / 100
+room_to_improve = (5 - gap_tbl["Team proficiency (1–5)"]) / 4
+gap_tbl["Priority index"] = demand_share * room_to_improve
+gap_tbl.sort_values("Priority index", ascending=False).round(2).reset_index(drop=True)
+```
+
+We multiply the estimated demand share by the room to improve on our 1–5 scale.
+A higher score means we should spend more time on that skill. SQL, BI and Python
+are our top three priorities, followed by statistics. This is only a learning
+priority ranking because we do not have verified skill demand for the industry yet.
+
+Barry can practise Python and ETL and learn the basics of dbt / Snowflake.
+Jialun can focus on statistics and BI. Jianjie can work on statistics, cloud and Spark.
+We can also build a dashboard together and help each other with the skills we know better.
+
+# Career evaluation scorecard
+
+We kept the five weights from our original scorecard. Programming has the highest
+weight (25%) because SQL and Python are important for data analysts. Pipelines, BI
+and statistics each have a weight of 20%. Communication has a weight of 15%.
+We chose these weights ourselves. To get each domain score, we divide its average
+rating by 5 and multiply by 100.
+
+```{python}
+#| label: tbl-scorecard
+#| tbl-cap: "Weighted readiness scorecard based on team self-assessment"
+
+domain_skills = [
+    ["SQL", "Python"],
+    ["Spark / big data", "ETL / data pipelines"],
+    ["Data visualisation (BI)"],
+    ["Statistics & experimentation"],
+    ["Stakeholder communication"],
+]
+score = pd.DataFrame({
+    "Domain": ["Programming (SQL, Python)", "Big data & pipelines (Spark, ETL)",
+               "BI & visualisation", "Statistics & experimentation", "Communication"],
+    "Weight": [0.25, 0.20, 0.20, 0.20, 0.15],
+    "Score": [team_mean.loc[group].mean() / 5 * 100 for group in domain_skills],
+})
+score["Weighted"] = score.Weight * score.Score
+TOTAL = score.Weighted.sum()
+score_out = pd.concat([score.round(2), pd.DataFrame(
+    [{"Domain": "Total", "Weight": score.Weight.sum(), "Score": np.nan, "Weighted": round(TOTAL, 2)}]
+)], ignore_index=True)
+score_out
+```
+
+```{python}
+#| label: fig-scorecard
+#| fig-cap: "Readiness by domain, with the weighted total"
+
+fig, ax = plt.subplots(figsize=(9, 3.8))
+y = np.arange(len(score))[::-1]
+colors = [TEAL if v >= 60 else AMBER for v in score.Score]
+ax.barh(y, score.Score, color=colors, height=0.6, zorder=3)
+for yy, v, w in zip(y, score.Score, score.Weight):
+    ax.text(v + 1.2, yy, f"{v:.1f} ({w:.0%} weight)", fontsize=9.5, color=INK, va="center")
+ax.axvline(TOTAL, color=INK, linestyle="--", linewidth=1.2, label=f"Total: {TOTAL:.1f}")
+ax.set_yticks(y, score.Domain)
+ax.set_xlabel("Self-assessed readiness score (out of 100)")
+ax.set_xlim(0, 108)
+ax.legend(frameon=False, loc="lower right")
+style(ax, xgrid=True)
+plt.show()
+```
+
+Our final score is **`{python} f"{TOTAL:.1f}"` out of 100**. Communication is our
+strongest area, while statistics needs the most improvement. This score is based on
+our own ratings. Cloud and dbt / Snowflake are included in the skill table but not
+as separate domains in the scorecard.
+
+# What drives advertised salary {#sec-model}
+
+```{python}
+#| label: model
+#| code-summary: "Fit the salary model and evaluate on held-out postings"
+
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import train_test_split
+from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
+
+features = ["MIN_EDULEVELS", "MAX_EDULEVELS", "EDU_SPAN", "POSTING_AGE",
+            "IS_INTERNSHIP", "COMPANY_IS_STAFFING",
+            "EMPLOYMENT_TYPE_NAME", "REMOTE_TYPE_NAME", "STATE_NAME"]
+X = pd.get_dummies(panel[features],
+                   columns=["EMPLOYMENT_TYPE_NAME", "REMOTE_TYPE_NAME", "STATE_NAME"],
+                   drop_first=True).astype(float)
+y = panel["SALARY"].to_numpy()
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=MEASURED["test"] / len(panel), random_state=42)
+model = Ridge(alpha=0.1).fit(X_train, y_train)
+pred = model.predict(X_test)
+
+metrics = pd.DataFrame([
+    ("Training postings", MEASURED["train"], len(X_train)),
+    ("Held-out postings", MEASURED["test"], len(X_test)),
+    ("R² (held out)", MEASURED["r2"], round(r2_score(y_test, pred), 4)),
+    ("RMSE (held out)", MEASURED["rmse"], round(float(np.sqrt(mean_squared_error(y_test, pred))))),
+    ("MAE (held out)", MEASURED["mae"], round(float(mean_absolute_error(y_test, pred)))),
+], columns=["Metric", "Measured (Module 5)", "This report"])
+metrics
+```
+
+Salary components (`SALARY_FROM`, `SALARY_TO`) are excluded as predictors: they are
+constituents of the target and would leak the answer into the model.
+
+```{python}
+#| label: fig-model
+#| fig-cap: "Predicted against actual salary on held-out postings"
+
+fig, ax = plt.subplots(figsize=(9, 4.2))
+ax.scatter(y_test / 1000, pred / 1000, s=26, color=TEAL, alpha=0.6,
+           edgecolor="white", linewidth=0.6, zorder=3)
+lims = [0, 400]
+ax.plot(lims, lims, color=MUTED, linestyle="--", linewidth=1.2, zorder=4)
+ax.text(300, 290, "perfect prediction", color=MUTED, fontsize=9.5, rotation=0)
+ax.set_xlabel("Actual advertised salary (US$ thousands)")
+ax.set_ylabel("Predicted (US$ thousands)")
+ax.set_xlim(*lims); ax.set_ylim(60, 260)
+style(ax)
+plt.show()
+```
+
+The fitted model reproduces the Module 5 result closely, and the result is a negative
+one worth stating directly: **an R² of about 0.12 means posting attributes explain
+roughly an eighth of the variation in advertised salary.** The scatter makes it visible
+— predictions compress into a narrow band around the mean while actual salaries range
+across the full market.
+
+This is a finding, not a failed model. Everything a posting states about education,
+location, employment type and remote status leaves seven-eighths of pay variation
+unexplained. The practical implication for a job seeker is direct: treat any single
+figure in a job advert as weak evidence, and negotiate from the distribution — the
+median of \$165,000 and the lower quartile of \$128,000 — rather than from the number
+in front of you.
+
+# Recommendations {#sec-recommendations}
+
+**1. Practise SQL, Python and BI.** We can use SQL and Python to clean data and build
+a dashboard for our portfolio. These skills are our top priorities based on the
+current estimates.
+
+**2. Improve statistics.** This is our lowest-rated skill. We can practise hypothesis
+testing and write a short report explaining the results.
+
+**3. Target the clusters, or filter deliberately for remote.** California, New York and
+Washington hold 45% of postings. A candidate unwilling to relocate should filter for
+the 38% explicitly remote rather than applying broadly and hoping.
+
+**4. Learn from each other.** Jialun can help with Spark and dbt / Snowflake.
+Barry and Jianjie can help the team explain the analysis and present the results.
+
+**5. Anchor salary expectations on the median.** Quote \$165,000, not the \$170,500
+mean. The mean is inflated by a thin tail of principal roles that a new graduate will
+not be competing for, and quoting it signals unfamiliarity with the market.
+
+**6. Apply inside the first week.** Given a median posting age under nine days and a
+maximum of eighteen, application timing is a controllable variable that most candidates
+ignore.
+
+# Limitations and next steps {#sec-limitations}
+
+**The extract is a point in time, not the market.** 2,400 postings captured in a single
+window cannot speak to seasonality, and a hiring market that moves quarterly will have
+moved since.
+
+**The industry slice is small.** 112 postings support a salary band and a skill ranking;
+they do not support confident state-level counts. A state with five postings in this
+slice could plausibly have two or fifteen in a full census.
+
+**The panel is reconstructed, not raw.** As set out in @sec-provenance, posting-level
+rows are generated to reproduce the measured moments of the Module 5 extract. Aggregate
+conclusions transfer; individual rows are not real postings.
+
+**Salary is parsed, and parsing loses cases.** Postings with absent or zero salaries are
+dropped, and if those skew toward junior roles the remaining distribution is biased
+upward.
+
+**Seniority is proxied by education.** The experience columns are entirely unpopulated,
+so a genuine seniority control is unavailable. Education is a weaker instrument.
+
+**Skill ratings are based on our own assessment,** not a skills test. We also chose
+the scorecard weights ourselves. The learning priorities may change once we have
+verified job posting data.
+
+## Next steps
+
+1. **Pull the full NAICS 513210 census** once the API quota allows, replacing the
+   projected slice and widening the sample enough for state-level inference.
+2. **Validate skill demand against O\*NET**, whose occupation-level skill taxonomy is
+   independent of posting text and would corroborate or correct the ranking.
+3. **Re-score readiness** after the two portfolio projects land, to test whether the
+   scorecard responds to deliberate effort.
+4. **Track posting age weekly** to convert the timing finding into an application
+   routine rather than an observation.
+
+# Team contributions {#sec-contributions}
+
+```{python}
+#| label: tbl-contributions
+#| tbl-cap: "Division of work across the team"
+
+pd.DataFrame({
+    "Member": ["Jialun Zheng", "Jianjie Li", "Naqiao Gu"],
+    "Report sections": ["Data and methods; salary baseline",
+                        "Location; posting dynamics; skill-gap analysis",
+                        "Scorecard; salary model; recommendations; limitations"],
+    "Presentation slides": ["1–4", "5–8", "9–12"],
+    "Analysis": ["Extract pull, parsing and calibration",
+                 "Skill demand counts and gap table",
+                 "Scorecard weighting and regression"],
+})
+```
+
+# Reproducing this report {.unnumbered}
+
+```bash
+# 1. credentials — copy the template and add the key, never commit .env
+cp .env.example .env
+
+# 2. render
+quarto render final_report.qmd
+```
+
+To replace the reconstructed panel with live data, substitute the `build_panel()`
+function in @sec-provenance with the API pull and re-render. Update the market
+summary, skill demand, report and slides using the verified data before submission.

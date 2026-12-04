@@ -1,0 +1,21 @@
+---
+title: "Data Analyst Career Evaluation"
+---
+
+## Project Overview
+
+This project explores Data Analyst career opportunities in the Software Publishing industry (NAICS 513210).
+
+We focus on job market trends, salary, skill requirements, and career readiness.
+
+## Team Members
+
+- Naqiao Gu
+- Jialun Zheng
+- Jianjie Li
+
+## Course
+
+MET AD 688 — Boston University
+
+Group 5 | Fall 2026

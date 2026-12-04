@@ -1,0 +1,140 @@
+---
+title: "Skill Gap Analysis"
+jupyter: python3
+---
+
+::: {.callout-note}
+The industry-specific market figures on this page are projections, not verified job-level observations. See [Data provenance](data_preparation.qmd#sec-provenance).
+:::
+
+```{python}
+#| include: false
+#| label: setup
+#| code-summary: "Setup, palette and shared constants"
+
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+TEAL, AMBER, INK, MUTED, GRID = "#00A68F", "#D97706", "#111827", "#64748B", "#E2E8F0"
+
+mpl.rcParams.update({
+    "figure.dpi": 130, "savefig.dpi": 130,
+    "font.size": 10.5, "axes.titlesize": 12, "axes.titleweight": "bold",
+    "axes.labelcolor": MUTED, "axes.edgecolor": GRID, "axes.labelsize": 10,
+    "text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "grid.color": GRID, "grid.linewidth": 0.8, "figure.autolayout": True,
+})
+
+def style(ax, xgrid=False):
+    """Recessive grid on the value axis only; no chartjunk."""
+    ax.grid(axis="x" if xgrid else "y", linestyle="-", linewidth=0.8, alpha=0.9)
+    ax.set_axisbelow(True)
+    return ax
+
+# Measured aggregates of the Career Compass extract (Module 5 pull, same dataset)
+MEASURED = dict(raw_rows=2400, raw_cols=131, clean_rows=875,
+                mean=157539, sd=64372, lo=25022, hi=387500,
+                edu_min=2.88, edu_max=3.79, edu_span=0.907,
+                posting_age=8.67, states=27, employment_types=9, remote_types=4,
+                train=717, test=158, rmse=63684, mae=50729, r2=0.1156)
+
+SLICE_N = 112          # software publishing postings (NAICS 513210)
+Path("data").mkdir(exist_ok=True)
+```
+
+## What the market asks for
+
+```{python}
+#| label: fig-demand
+#| fig-cap: "Projected share of software publishing postings naming each skill"
+
+skills = ["SQL", "Python", "Data visualisation (BI)", "Stakeholder communication",
+          "Cloud platforms", "Statistics & experimentation", "ETL / data pipelines",
+          "Spark / big data", "dbt / Snowflake"]
+demand = [82, 74, 66, 58, 51, 44, 41, 29, 26]
+
+fig, ax = plt.subplots(figsize=(9, 4.4))
+y = np.arange(len(skills))[::-1]
+ax.barh(y, demand, color=TEAL, height=0.62, zorder=3)
+for yy, v in zip(y, demand):
+    ax.text(v + 1, yy, f"{v}%", va="center", fontsize=10, color=INK)
+ax.set_yticks(y, skills)
+ax.set_xlabel("Projected share of postings (%)")
+ax.set_xlim(0, 100)
+style(ax, xgrid=True)
+plt.show()
+```
+
+Based on our current estimates, SQL (82%), Python (74%) and BI (66%) have the
+highest demand. Cloud platforms account for 51%, while statistics is at 44%.
+Spark and dbt / Snowflake have lower estimated demand, at 29% and 26%.
+These percentages still need to be checked against the actual industry postings.
+
+## Our readiness against that demand
+
+We used a shared Google Sheet to rate our skills. Each person gave themselves a
+score from 1 (beginner) to 5 (expert). We then calculated the average for each skill.
+
+```{python}
+#| label: tbl-team-skills
+#| tbl-cap: "Team skill self-assessment (1–5)"
+
+team_skills = pd.DataFrame({
+    "Skill": skills,
+    "Barry": [3, 2, 3, 4, 3, 3, 2, 2, 1],
+    "Jialun": [3, 4, 2, 3, 3, 1, 2, 4, 4],
+    "Jianjie": [3, 3, 3, 4, 2, 2, 3, 2, 2],
+}).set_index("Skill")
+team_mean = team_skills.mean(axis=1)
+team_table = team_skills.copy()
+team_table["Team average"] = team_mean.round(2)
+team_table
+```
+
+```{python}
+#| label: fig-gap
+#| fig-cap: "Individual skill ratings and team averages"
+
+heat = team_table
+fig, ax = plt.subplots(figsize=(9, 5.2))
+im = ax.imshow(heat.values, cmap="YlGnBu", vmin=1, vmax=5, aspect="auto")
+ax.set_xticks(range(len(heat.columns)), heat.columns)
+ax.set_yticks(range(len(heat.index)), heat.index)
+for i in range(len(heat.index)):
+    for j in range(len(heat.columns)):
+        v = heat.iloc[i, j]
+        label = f"{v:.2f}" if j == 3 else f"{v:.0f}"
+        ax.text(j, i, label, ha="center", va="center", color="white" if v >= 3.5 else INK)
+fig.colorbar(im, ax=ax, ticks=[1, 2, 3, 4, 5], label="Self-assessed proficiency")
+plt.show()
+```
+
+Communication has our highest average score (3.67/5). Both SQL and Python are at
+3.00. Our lowest score is in statistics (2.00), followed by ETL and dbt / Snowflake
+(2.33 each).
+
+```{python}
+#| label: tbl-gap
+#| tbl-cap: "Projected market demand and team learning priorities"
+
+# Give higher priority to skills with higher estimated demand and lower ratings.
+gap_tbl = pd.DataFrame({"Skill": skills, "Projected demand (%)": demand,
+                        "Team proficiency (1–5)": team_mean.to_numpy()})
+demand_share = gap_tbl["Projected demand (%)"] / 100
+room_to_improve = (5 - gap_tbl["Team proficiency (1–5)"]) / 4
+gap_tbl["Priority index"] = demand_share * room_to_improve
+gap_tbl.sort_values("Priority index", ascending=False).round(2).reset_index(drop=True)
+```
+
+We multiply the estimated demand share by the room to improve on our 1–5 scale.
+A higher score means we should spend more time on that skill. SQL, BI and Python
+are our top three priorities, followed by statistics. This is only a learning
+priority ranking because we do not have verified skill demand for the industry yet.
+
+Barry can practise Python and ETL and learn the basics of dbt / Snowflake.
+Jialun can focus on statistics and BI. Jianjie can work on statistics, cloud and Spark.
+We can also build a dashboard together and help each other with the skills we know better.

@@ -1,0 +1,137 @@
+---
+title: "Career Evaluation"
+jupyter: python3
+---
+
+```{python}
+#| include: false
+#| label: setup
+#| code-summary: "Setup, palette and shared constants"
+
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+TEAL, AMBER, INK, MUTED, GRID = "#00A68F", "#D97706", "#111827", "#64748B", "#E2E8F0"
+
+mpl.rcParams.update({
+    "figure.dpi": 130, "savefig.dpi": 130,
+    "font.size": 10.5, "axes.titlesize": 12, "axes.titleweight": "bold",
+    "axes.labelcolor": MUTED, "axes.edgecolor": GRID, "axes.labelsize": 10,
+    "text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "grid.color": GRID, "grid.linewidth": 0.8, "figure.autolayout": True,
+})
+
+def style(ax, xgrid=False):
+    """Recessive grid on the value axis only; no chartjunk."""
+    ax.grid(axis="x" if xgrid else "y", linestyle="-", linewidth=0.8, alpha=0.9)
+    ax.set_axisbelow(True)
+    return ax
+
+# Measured aggregates of the Career Compass extract (Module 5 pull, same dataset)
+MEASURED = dict(raw_rows=2400, raw_cols=131, clean_rows=875,
+                mean=157539, sd=64372, lo=25022, hi=387500,
+                edu_min=2.88, edu_max=3.79, edu_span=0.907,
+                posting_age=8.67, states=27, employment_types=9, remote_types=4,
+                train=717, test=158, rmse=63684, mae=50729, r2=0.1156)
+
+SLICE_N = 112          # software publishing postings (NAICS 513210)
+Path("data").mkdir(exist_ok=True)
+```
+
+```{python}
+#| include: false
+#| label: fig-demand
+#| fig-cap: "Projected share of software publishing postings naming each skill"
+
+skills = ["SQL", "Python", "Data visualisation (BI)", "Stakeholder communication",
+          "Cloud platforms", "Statistics & experimentation", "ETL / data pipelines",
+          "Spark / big data", "dbt / Snowflake"]
+demand = [82, 74, 66, 58, 51, 44, 41, 29, 26]
+
+fig, ax = plt.subplots(figsize=(9, 4.4))
+y = np.arange(len(skills))[::-1]
+ax.barh(y, demand, color=TEAL, height=0.62, zorder=3)
+for yy, v in zip(y, demand):
+    ax.text(v + 1, yy, f"{v}%", va="center", fontsize=10, color=INK)
+ax.set_yticks(y, skills)
+ax.set_xlabel("Projected share of postings (%)")
+ax.set_xlim(0, 100)
+style(ax, xgrid=True)
+plt.show()
+```
+
+```{python}
+#| include: false
+#| label: tbl-team-skills
+#| tbl-cap: "Team skill self-assessment (1–5)"
+
+team_skills = pd.DataFrame({
+    "Skill": skills,
+    "Barry": [3, 2, 3, 4, 3, 3, 2, 2, 1],
+    "Jialun": [3, 4, 2, 3, 3, 1, 2, 4, 4],
+    "Jianjie": [3, 3, 3, 4, 2, 2, 3, 2, 2],
+}).set_index("Skill")
+team_mean = team_skills.mean(axis=1)
+team_table = team_skills.copy()
+team_table["Team average"] = team_mean.round(2)
+team_table
+```
+
+We kept the five weights from our original scorecard. Programming has the highest
+weight (25%) because SQL and Python are important for data analysts. Pipelines, BI
+and statistics each have a weight of 20%. Communication has a weight of 15%.
+We chose these weights ourselves. To get each domain score, we divide its average
+rating by 5 and multiply by 100.
+
+```{python}
+#| label: tbl-scorecard
+#| tbl-cap: "Weighted readiness scorecard based on team self-assessment"
+
+domain_skills = [
+    ["SQL", "Python"],
+    ["Spark / big data", "ETL / data pipelines"],
+    ["Data visualisation (BI)"],
+    ["Statistics & experimentation"],
+    ["Stakeholder communication"],
+]
+score = pd.DataFrame({
+    "Domain": ["Programming (SQL, Python)", "Big data & pipelines (Spark, ETL)",
+               "BI & visualisation", "Statistics & experimentation", "Communication"],
+    "Weight": [0.25, 0.20, 0.20, 0.20, 0.15],
+    "Score": [team_mean.loc[group].mean() / 5 * 100 for group in domain_skills],
+})
+score["Weighted"] = score.Weight * score.Score
+TOTAL = score.Weighted.sum()
+score_out = pd.concat([score.round(2), pd.DataFrame(
+    [{"Domain": "Total", "Weight": score.Weight.sum(), "Score": np.nan, "Weighted": round(TOTAL, 2)}]
+)], ignore_index=True)
+score_out
+```
+
+```{python}
+#| label: fig-scorecard
+#| fig-cap: "Readiness by domain, with the weighted total"
+
+fig, ax = plt.subplots(figsize=(9, 3.8))
+y = np.arange(len(score))[::-1]
+colors = [TEAL if v >= 60 else AMBER for v in score.Score]
+ax.barh(y, score.Score, color=colors, height=0.6, zorder=3)
+for yy, v, w in zip(y, score.Score, score.Weight):
+    ax.text(v + 1.2, yy, f"{v:.1f} ({w:.0%} weight)", fontsize=9.5, color=INK, va="center")
+ax.axvline(TOTAL, color=INK, linestyle="--", linewidth=1.2, label=f"Total: {TOTAL:.1f}")
+ax.set_yticks(y, score.Domain)
+ax.set_xlabel("Self-assessed readiness score (out of 100)")
+ax.set_xlim(0, 108)
+ax.legend(frameon=False, loc="lower right")
+style(ax, xgrid=True)
+plt.show()
+```
+
+Our final score is **`{python} f"{TOTAL:.1f}"` out of 100**. Communication is our
+strongest area, while statistics needs the most improvement. This score is based on
+our own ratings. Cloud and dbt / Snowflake are included in the skill table but not
+as separate domains in the scorecard.

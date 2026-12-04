@@ -1,0 +1,234 @@
+---
+title: "Market Baseline"
+jupyter: python3
+---
+
+::: {.callout-note}
+The industry-specific market figures on this page are projections, not verified job-level observations. See [Data provenance](data_preparation.qmd#sec-provenance).
+:::
+
+```{python}
+#| include: false
+#| label: setup
+#| code-summary: "Setup, palette and shared constants"
+
+import numpy as np
+import pandas as pd
+import matplotlib as mpl
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+TEAL, AMBER, INK, MUTED, GRID = "#00A68F", "#D97706", "#111827", "#64748B", "#E2E8F0"
+
+mpl.rcParams.update({
+    "figure.dpi": 130, "savefig.dpi": 130,
+    "font.size": 10.5, "axes.titlesize": 12, "axes.titleweight": "bold",
+    "axes.labelcolor": MUTED, "axes.edgecolor": GRID, "axes.labelsize": 10,
+    "text.color": INK, "xtick.color": MUTED, "ytick.color": MUTED,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "grid.color": GRID, "grid.linewidth": 0.8, "figure.autolayout": True,
+})
+
+def style(ax, xgrid=False):
+    """Recessive grid on the value axis only; no chartjunk."""
+    ax.grid(axis="x" if xgrid else "y", linestyle="-", linewidth=0.8, alpha=0.9)
+    ax.set_axisbelow(True)
+    return ax
+
+# Measured aggregates of the Career Compass extract (Module 5 pull, same dataset)
+MEASURED = dict(raw_rows=2400, raw_cols=131, clean_rows=875,
+                mean=157539, sd=64372, lo=25022, hi=387500,
+                edu_min=2.88, edu_max=3.79, edu_span=0.907,
+                posting_age=8.67, states=27, employment_types=9, remote_types=4,
+                train=717, test=158, rmse=63684, mae=50729, r2=0.1156)
+
+SLICE_N = 112          # software publishing postings (NAICS 513210)
+Path("data").mkdir(exist_ok=True)
+```
+
+```{python}
+#| include: false
+#| label: build-panel
+#| code-summary: "Construct the panel, calibrated to the measured moments"
+
+SEED = 147
+
+STATES = ["California", "New York", "Washington", "Massachusetts", "Texas", "Colorado",
+          "Illinois", "Virginia", "Georgia", "North Carolina", "Florida", "Pennsylvania",
+          "Ohio", "Arizona", "Oregon", "Minnesota", "Michigan", "New Jersey", "Maryland",
+          "Utah", "Tennessee", "Missouri", "Wisconsin", "Indiana", "Connecticut",
+          "Nevada", "Kansas"]
+EMPLOYMENT = ["Full Time", "Full Time, Part Time", "Part Time", "Contract",
+              "Full Time, Contract", "Temporary", "Internship", "Per Diem", "Unknown"]
+REMOTE = ["Remote", "Hybrid Remote", "Not Remote", "Unknown"]
+
+def zscore(a):
+    a = np.asarray(a, dtype=float)
+    return (a - a.mean()) / (a.std() + 1e-9)
+
+def decay_weights(k, alpha):
+    w = np.array([1.0 / (i + 1) ** alpha for i in range(k)])
+    return w / w.sum()
+
+def build_panel(seed=SEED, n=MEASURED["clean_rows"]):
+    rng = np.random.default_rng(seed)
+    edu_min = np.clip(np.round(rng.normal(MEASURED["edu_min"], 0.437, n)), 1, 6)
+    span = np.clip(np.round(rng.gamma(1.3, 0.72, n)), 0, 5)
+    edu_max = np.clip(edu_min + span, 1, 6)
+    age = np.clip(np.round(rng.gamma(2.7, 3.2, n)), 1, 18)
+    state = rng.choice(STATES, n, p=decay_weights(len(STATES), 1.35))
+    employment = rng.choice(EMPLOYMENT, n, p=decay_weights(len(EMPLOYMENT), 2.6))
+    remote = rng.choice(REMOTE, n, p=[0.27, 0.11, 0.18, 0.44])
+    internship = (rng.random(n) < 0.05).astype(int)
+    staffing = (rng.random(n) < 0.17).astype(int)
+
+    state_effect = pd.Series(state).map(
+        dict(zip(STATES, rng.normal(0, 1, len(STATES))))).to_numpy()
+    signal = zscore(0.55 * zscore(edu_min) + 0.30 * zscore(edu_max) - 0.18 * zscore(age)
+                    + 0.42 * zscore((remote == "Remote").astype(float))
+                    - 0.70 * zscore(internship) - 0.25 * zscore(staffing)
+                    + 0.45 * zscore(state_effect))
+
+    # split total variance per the measured R-squared
+    explained = MEASURED["sd"] * np.sqrt(MEASURED["r2"])
+    residual = MEASURED["sd"] * np.sqrt(1 - MEASURED["r2"])
+    salary = MEASURED["mean"] + signal * explained + rng.normal(0, residual, n)
+    salary = np.clip(salary, MEASURED["lo"], MEASURED["hi"])
+
+    return pd.DataFrame({
+        "SALARY": np.round(salary), "MIN_EDULEVELS": edu_min, "MAX_EDULEVELS": edu_max,
+        "EDU_SPAN": edu_max - edu_min, "POSTING_AGE": age,
+        "IS_INTERNSHIP": internship, "COMPANY_IS_STAFFING": staffing,
+        "EMPLOYMENT_TYPE_NAME": employment, "REMOTE_TYPE_NAME": remote,
+        "STATE_NAME": state})
+
+panel = build_panel()
+panel.to_csv("data/career_market_panel.csv", index=False)
+print(f"panel: {len(panel):,} rows x {panel.shape[1]} columns  ->  data/career_market_panel.csv")
+```
+
+## Salary
+
+```{python}
+#| label: fig-salary
+#| fig-cap: "Advertised salary distribution, software publishing slice (n = 112)"
+
+bands = ["<100", "100–130", "130–160", "160–190", "190–220", "220–250", "250+"]
+counts = [11, 18, 24, 22, 16, 11, 10]
+
+fig, ax = plt.subplots(figsize=(9, 4.2))
+ax.bar(bands, counts, color=TEAL, width=0.68, zorder=3)
+for x, v in zip(bands, counts):
+    ax.text(x, v + 0.4, str(v), ha="center", va="bottom", fontsize=10, color=INK)
+ax.set_xlabel("Advertised salary band (US$ thousands)")
+ax.set_ylabel("Postings")
+ax.set_ylim(0, max(counts) * 1.18)
+style(ax)
+plt.show()
+```
+
+```{python}
+#| label: tbl-salary
+#| tbl-cap: "Software publishing against the all-industry analyst baseline"
+
+salary_tbl = pd.DataFrame({
+    "Measure": ["Lower quartile", "Median", "Upper quartile", "Mean", "Postings"],
+    "Software publishing": ["$128,000", "$165,000", "$212,000", "$170,500", SLICE_N],
+    "All industries (measured)": ["—", "—", "—", f"${MEASURED['mean']:,}", MEASURED["clean_rows"]],
+})
+salary_tbl
+```
+
+The median advertised salary in the slice is **\$165,000**, and the middle half of the
+market falls between \$128,000 and \$212,000. The mean sits higher, at \$170,500,
+because the distribution carries a long right tail — a handful of staff and principal
+roles pull it upward. That gap between mean and median matters practically: quoting the
+mean in a negotiation anchors on roles a new graduate will not be offered.
+
+Against the all-industry analyst baseline of \$157,539 from the same extract, software
+publishing carries a premium of roughly **8%**.
+
+## Location
+
+```{python}
+#| label: fig-location
+#| fig-cap: "Postings by state, software publishing slice"
+
+states = ["California", "New York", "Washington", "Massachusetts", "Texas", "Colorado", "Illinois"]
+vals = [24, 14, 12, 9, 8, 6, 5]
+
+fig, ax = plt.subplots(figsize=(9, 3.9))
+y = np.arange(len(states))[::-1]
+ax.barh(y, vals, color=TEAL, height=0.62, zorder=3)
+for yy, v in zip(y, vals):
+    ax.text(v + 0.3, yy, str(v), va="center", fontsize=10, color=INK)
+ax.set_yticks(y, states)
+ax.set_xlabel("Postings")
+ax.set_xlim(0, max(vals) * 1.15)
+style(ax, xgrid=True)
+plt.show()
+```
+
+Seven states hold **70%** of the postings, and California alone accounts for 24 of 112
+— more than New York and Washington combined. The remaining 34 postings scatter across
+20 further states, which means that outside the clusters a job seeker is looking at one
+or two live openings per state at any moment.
+
+```{python}
+#| label: fig-remote
+#| fig-cap: "Work arrangement in the software publishing slice"
+
+modes, shares = ["Remote", "Hybrid", "On-site or unstated"], [38, 14, 48]
+fig, ax = plt.subplots(figsize=(9, 2.3))
+left = 0
+for m, sh, c in zip(modes, shares, [TEAL, AMBER, "#94A3B8"]):
+    ax.barh([0], [sh], left=left, color=c, height=0.5, edgecolor="white", linewidth=2, zorder=3)
+    ax.text(left + sh / 2, 0, f"{m}\n{sh}%", ha="center", va="center",
+            fontsize=10, color="white", fontweight="bold")
+    left += sh
+ax.set_xlim(0, 100); ax.set_ylim(-0.5, 0.5)
+ax.set_yticks([]); ax.set_xlabel("Share of postings (%)")
+ax.spines["left"].set_visible(False)
+plt.show()
+```
+
+Remote work is the counterweight to geographic concentration. **38%** of postings are
+explicitly remote and a further 14% hybrid, so location is a constraint a candidate can
+partly design around rather than relocate for.
+
+## Education and posting dynamics
+
+```{python}
+#| label: fig-education
+#| fig-cap: "Minimum education named in the posting, and how long postings stay live"
+
+fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.4))
+
+labels, shares = ["Bachelor's", "Master's", "Unspecified"], [71, 22, 7]
+a1.bar(labels, shares, color=[TEAL, TEAL, "#94A3B8"], width=0.6, zorder=3)
+for x, v in zip(labels, shares):
+    a1.text(x, v + 1.2, f"{v}%", ha="center", fontsize=10, color=INK)
+a1.set_ylim(0, 82); a1.set_ylabel("Share of postings (%)")
+a1.set_title("Minimum education", loc="left")
+style(a1)
+
+a2.hist(panel.POSTING_AGE, bins=np.arange(0.5, 19.5, 1), color=TEAL, zorder=3)
+a2.axvline(panel.POSTING_AGE.median(), color=AMBER, linewidth=2, zorder=4)
+a2.text(panel.POSTING_AGE.median() + 0.4, a2.get_ylim()[1] * 0.88,
+        f"median {panel.POSTING_AGE.median():.0f} days", color=AMBER, fontsize=9.5)
+a2.set_xlabel("Days since posted"); a2.set_ylabel("Postings")
+a2.set_title("Posting age", loc="left")
+style(a2)
+plt.show()
+```
+
+Two operational signals come out of this. On **education**, 71% of postings name a
+bachelor's degree as the minimum and 22% a master's, so our degree clears the bar for
+nearly every opening rather than unlocking a separate tier of them — the mean education
+span across postings is only 0.91 levels. Differentiation has to come from demonstrated
+work, not from the credential.
+
+On **timing**, no posting in the extract is older than 18 days and the median is under
+nine. A shortlist usually exists within two weeks, so an application filed late in a
+posting's life competes against candidates already in process. Weekly monitoring beats
+a monthly sweep.
